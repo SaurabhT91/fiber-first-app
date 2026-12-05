@@ -63,7 +63,7 @@ func CreateUser(c *fiber.Ctx) error {
 		logrus.Error("❌ Failed to parse request body: ", err)
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid input"})
 	}
-	logrus.Infof("📥 Parsed user input: Name=%s, Email=%s, Password=%s", u.Name, u.Email, u.Password)
+	logrus.Infof("📥 Parsed user input: Name=%s, Email=%s", u.Name, u.Email)
 
 	// Hash the password before saving
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(u.Password), bcrypt.DefaultCost)
@@ -71,7 +71,7 @@ func CreateUser(c *fiber.Ctx) error {
 		logrus.Error("❌ Failed to hash password: ", err)
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to hash password"})
 	}
-	logrus.Infof("🔐 Final hashed password to store: %s", string(hashedPassword))
+	logrus.Info("🔐 Password hashed")
 
 	// Set timestamps
 	u.CreatedAt = time.Now()
