@@ -1,15 +1,29 @@
 package handlers
 
 import (
-	"fiber-first-app/db"
-	"fiber-first-app/models"
-	"strconv"
+	"errors"
 	"time"
 
+	"fiber-first-app/db"
+	"fiber-first-app/models"
+
 	"github.com/gofiber/fiber/v2"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/crypto/bcrypt"
 )
+
+// isUniqueViolation reports whether err is a Postgres unique-constraint
+// error (SQLSTATE 23505), e.g. a duplicate email.
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+func badRequest(c *fiber.Ctx, msg string) error {
+	return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": msg})
+}
 
 // GetUsers - Get all users
 func GetUsers(c *fiber.Ctx) error {
@@ -18,7 +32,7 @@ func GetUsers(c *fiber.Ctx) error {
 	rows, err := db.Conn.Query(c.Context(), "SELECT id, name, email, created_at, updated_at FROM users ORDER BY id")
 	if err != nil {
 		logrus.Error("❌ Error querying database for users: ", err)
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return c.Status(500).JSON(fiber.Map{"error": "Failed to fetch users"})
 	}
 	defer rows.Close()
 
@@ -37,15 +51,21 @@ func GetUsers(c *fiber.Ctx) error {
 
 // GetUserByID - Get a user by their ID
 func GetUserByID(c *fiber.Ctx) error {
-	id := c.Params("id")
-	logrus.Infof("📥 Retrieving user by ID: %s", id)
+	id, err := parseID(c.Params("id"))
+	if err != nil {
+		return badRequest(c, err.Error())
+	}
+	logrus.Infof("📥 Retrieving user by ID: %d", id)
 
 	row := db.Conn.QueryRow(c.Context(), "SELECT id, name, email, created_at, updated_at FROM users WHERE id=$1", id)
 
 	var u models.UserResponse
 	if err := row.Scan(&u.ID, &u.Name, &u.Email, &u.CreatedAt, &u.UpdatedAt); err != nil {
-		logrus.Error("❌ User not found: ", err)
-		return c.Status(404).JSON(fiber.Map{"error": "User not found"})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return c.Status(404).JSON(fiber.Map{"error": "User not found"})
+		}
+		logrus.Error("❌ Failed to fetch user: ", err)
+		return c.Status(500).JSON(fiber.Map{"error": "Failed to fetch user"})
 	}
 
 	logrus.Infof("✅ Successfully retrieved user: %s", u.Name)
@@ -61,7 +81,10 @@ func CreateUser(c *fiber.Ctx) error {
 	// Parse the incoming request
 	if err := c.BodyParser(&u); err != nil {
 		logrus.Error("❌ Failed to parse request body: ", err)
-		return c.Status(400).JSON(fiber.Map{"error": "Invalid input"})
+		return badRequest(c, "Invalid input")
+	}
+	if err := validateUser(&u); err != nil {
+		return badRequest(c, err.Error())
 	}
 	logrus.Infof("📥 Parsed user input: Name=%s, Email=%s", u.Name, u.Email)
 
@@ -88,8 +111,11 @@ func CreateUser(c *fiber.Ctx) error {
 	).Scan(&u.ID)
 
 	if err != nil {
+		if isUniqueViolation(err) {
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Email is already registered"})
+		}
 		logrus.Error("❌ Failed to insert user into DB: ", err)
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return c.Status(500).JSON(fiber.Map{"error": "Failed to create user"})
 	}
 	logrus.Infof("✅ User inserted with ID: %d", u.ID)
 
@@ -98,17 +124,21 @@ func CreateUser(c *fiber.Ctx) error {
 
 // UpdateUser - Update user details
 func UpdateUser(c *fiber.Ctx) error {
-	id := c.Params("id")
-	logrus.Infof("📥 Updating user by ID: %s", id)
+	id, err := parseID(c.Params("id"))
+	if err != nil {
+		return badRequest(c, err.Error())
+	}
+	logrus.Infof("📥 Updating user by ID: %d", id)
 
 	var u models.User
 	if err := c.BodyParser(&u); err != nil {
 		logrus.Error("❌ Failed to parse request body: ", err)
-		return c.Status(400).JSON(fiber.Map{"error": "Invalid input"})
+		return badRequest(c, "Invalid input")
 	}
-
-	i, _ := strconv.Atoi(id)
-	u.ID = i
+	if err := validateUser(&u); err != nil {
+		return badRequest(c, err.Error())
+	}
+	u.ID = id
 
 	// Hash the password (if updating)
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(u.Password), bcrypt.DefaultCost)
@@ -126,8 +156,14 @@ func UpdateUser(c *fiber.Ctx) error {
 	).Scan(&u.CreatedAt, &u.UpdatedAt)
 
 	if err != nil {
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return c.Status(404).JSON(fiber.Map{"error": "User not found"})
+		case isUniqueViolation(err):
+			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Email is already registered"})
+		}
 		logrus.Error("❌ Failed to update user: ", err)
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return c.Status(500).JSON(fiber.Map{"error": "Failed to update user"})
 	}
 
 	logrus.Infof("✅ Successfully updated user ID: %d", u.ID)
@@ -136,16 +172,21 @@ func UpdateUser(c *fiber.Ctx) error {
 
 // DeleteUser - Delete a user by their ID
 func DeleteUser(c *fiber.Ctx) error {
-	id := c.Params("id")
-	logrus.Infof("📥 Deleting user by ID: %s", id)
+	id, err := parseID(c.Params("id"))
+	if err != nil {
+		return badRequest(c, err.Error())
+	}
+	logrus.Infof("📥 Deleting user by ID: %d", id)
 
-	_, err := db.Conn.Exec(c.Context(), "DELETE FROM users WHERE id=$1", id)
-
+	tag, err := db.Conn.Exec(c.Context(), "DELETE FROM users WHERE id=$1", id)
 	if err != nil {
 		logrus.Error("❌ Failed to delete user: ", err)
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return c.Status(500).JSON(fiber.Map{"error": "Failed to delete user"})
+	}
+	if tag.RowsAffected() == 0 {
+		return c.Status(404).JSON(fiber.Map{"error": "User not found"})
 	}
 
-	logrus.Infof("✅ Successfully deleted user ID: %s", id)
+	logrus.Infof("✅ Successfully deleted user ID: %d", id)
 	return c.SendStatus(204) // No Content
 }

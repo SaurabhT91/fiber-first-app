@@ -45,12 +45,22 @@ go run .
 # API on http://localhost:3000, Swagger UI on http://localhost:3000/swagger/
 ```
 
+## Tests
+
+```bash
+go test ./...
+```
+
+The handler tests send requests through Fiber's `app.Test` and cover the
+paths that are rejected before any database call, so they run without Postgres.
+
 ## What I learned / next steps
 
 - [x] Require `DATABASE_URL` instead of falling back to a default connection string
 - [x] Never return password hashes; responses use a separate `UserResponse` struct
-- [ ] Validate input (email format, required fields)
-- [ ] Handler tests with `httptest` and a test database
+- [x] Validate input (name, email format, password length) and return 400/404/409 instead of 500
+- [x] Unit tests for validation and bad-input handling (`go test ./...`, no database needed)
+- [ ] Integration tests against a real Postgres (testcontainers or Docker Compose)
 - [ ] Dockerfile + Docker Compose (API + Postgres)
 - [ ] Authentication (JWT or AWS Cognito, which the Swagger description mentions but isn't built yet)
 
