@@ -15,17 +15,17 @@ import (
 func GetUsers(c *fiber.Ctx) error {
 	logrus.Info("📥 Retrieving all users...")
 
-	rows, err := db.Conn.Query(c.Context(), "SELECT id, name, email, password FROM users")
+	rows, err := db.Conn.Query(c.Context(), "SELECT id, name, email, created_at, updated_at FROM users ORDER BY id")
 	if err != nil {
 		logrus.Error("❌ Error querying database for users: ", err)
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	defer rows.Close()
 
-	var users []models.User
+	users := []models.UserResponse{}
 	for rows.Next() {
-		var u models.User
-		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Password); err != nil {
+		var u models.UserResponse
+		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.CreatedAt, &u.UpdatedAt); err != nil {
 			logrus.Error("❌ Error scanning user row: ", err)
 			return err
 		}
@@ -40,10 +40,10 @@ func GetUserByID(c *fiber.Ctx) error {
 	id := c.Params("id")
 	logrus.Infof("📥 Retrieving user by ID: %s", id)
 
-	row := db.Conn.QueryRow(c.Context(), "SELECT id, name, email, password FROM users WHERE id=$1", id)
+	row := db.Conn.QueryRow(c.Context(), "SELECT id, name, email, created_at, updated_at FROM users WHERE id=$1", id)
 
-	var u models.User
-	if err := row.Scan(&u.ID, &u.Name, &u.Email, &u.Password); err != nil {
+	var u models.UserResponse
+	if err := row.Scan(&u.ID, &u.Name, &u.Email, &u.CreatedAt, &u.UpdatedAt); err != nil {
 		logrus.Error("❌ User not found: ", err)
 		return c.Status(404).JSON(fiber.Map{"error": "User not found"})
 	}
@@ -80,17 +80,10 @@ func CreateUser(c *fiber.Ctx) error {
 
 	// Insert user into the database
 	logrus.Info("📤 Inserting user into the database...")
-	// err = db.Conn.QueryRow(
-	// 	c.Context(),
-	// 	`INSERT INTO users(name, email, password, created_at, updated_at)
-	// 	 VALUES($1, $2, $3, $4, $5) RETURNING id`,
-	// 	u.Name, u.Email, string(hashedPassword), u.CreatedAt, u.UpdatedAt,
-	// ).Scan(&u.ID)
-
 	err = db.Conn.QueryRow(
 		c.Context(),
-		`INSERT INTO users(name, email, password, created_at, updated_at) 
-     VALUES($1, $2, $3, $4, $5) RETURNING id`,
+		`INSERT INTO users(name, email, password, created_at, updated_at)
+		 VALUES($1, $2, $3, $4, $5) RETURNING id`,
 		u.Name, u.Email, string(hashedPassword), u.CreatedAt, u.UpdatedAt,
 	).Scan(&u.ID)
 
@@ -100,10 +93,7 @@ func CreateUser(c *fiber.Ctx) error {
 	}
 	logrus.Infof("✅ User inserted with ID: %d", u.ID)
 
-	// Do not return the password in the response
-	u.Password = "" // Remove password from response
-
-	return c.Status(201).JSON(u)
+	return c.Status(201).JSON(u.ToResponse())
 }
 
 // UpdateUser - Update user details
@@ -126,14 +116,14 @@ func UpdateUser(c *fiber.Ctx) error {
 		logrus.Error("❌ Failed to hash password: ", err)
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to hash password"})
 	}
-	u.Password = string(hashedPassword)
-	logrus.Infof("🔐 Password hashed successfully for update.")
+	logrus.Info("🔐 Password hashed for update")
 
-	_, err = db.Conn.Exec(
+	err = db.Conn.QueryRow(
 		c.Context(),
-		"UPDATE users SET name=$1, email=$2, password=$3 WHERE id=$4",
-		u.Name, u.Email, u.Password, u.ID,
-	)
+		`UPDATE users SET name=$1, email=$2, password=$3, updated_at=NOW()
+		 WHERE id=$4 RETURNING created_at, updated_at`,
+		u.Name, u.Email, string(hashedPassword), u.ID,
+	).Scan(&u.CreatedAt, &u.UpdatedAt)
 
 	if err != nil {
 		logrus.Error("❌ Failed to update user: ", err)
@@ -141,7 +131,7 @@ func UpdateUser(c *fiber.Ctx) error {
 	}
 
 	logrus.Infof("✅ Successfully updated user ID: %d", u.ID)
-	return c.JSON(u)
+	return c.JSON(u.ToResponse())
 }
 
 // DeleteUser - Delete a user by their ID

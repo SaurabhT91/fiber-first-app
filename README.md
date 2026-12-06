@@ -48,7 +48,7 @@ go run .
 ## What I learned / next steps
 
 - [x] Require `DATABASE_URL` instead of falling back to a default connection string
-- [ ] Never return password hashes from read endpoints; use a separate response struct
+- [x] Never return password hashes; responses use a separate `UserResponse` struct
 - [ ] Validate input (email format, required fields)
 - [ ] Handler tests with `httptest` and a test database
 - [ ] Dockerfile + Docker Compose (API + Postgres)
