@@ -1,5 +1,7 @@
 # fiber-first-app
 
+[![CI](https://github.com/SaurabhT91/fiber-first-app/actions/workflows/ci.yml/badge.svg)](https://github.com/SaurabhT91/fiber-first-app/actions/workflows/ci.yml)
+
 My first Go project: a **CRUD REST API for users** built with the **Fiber** web framework and **PostgreSQL**, written to learn how Go structures a web service compared with Laravel.
 
 > **Status: learning project.** Part of my move from PHP into Go for backend and platform work.
@@ -78,6 +80,7 @@ paths that are rejected before any database call, so they run without Postgres.
 - [x] Validate input (name, email format, password length) and return 400/404/409 instead of 500
 - [x] Unit tests for validation and bad-input handling (`go test ./...`, no database needed)
 - [ ] Integration tests against a real Postgres (testcontainers or Docker Compose)
+- [x] CI on every push: gofmt, go vet, tests with the race detector, build
 - [ ] Dockerfile + Docker Compose (API + Postgres)
 - [ ] Authentication (JWT or AWS Cognito, which the Swagger description mentions but isn't built yet)
 

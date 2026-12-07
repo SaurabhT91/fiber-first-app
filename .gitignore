@@ -3,3 +3,4 @@
 
 # Local environment
 .env
+bin/
