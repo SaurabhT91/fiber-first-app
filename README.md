@@ -22,12 +22,29 @@ My first Go project: a **CRUD REST API for users** built with the **Fiber** web 
 | PUT | `/api/users/:id` | Update a user |
 | DELETE | `/api/users/:id` | Delete a user |
 
+## Health checks
+
+| Endpoint | Meaning |
+| --- | --- |
+| `GET /healthz` | Liveness: the process is up (never touches the DB) |
+| `GET /readyz` | Readiness: PostgreSQL answers a ping within 2 s, otherwise `503` |
+
+The server also shuts down gracefully on `SIGTERM` (what `docker stop` and Kubernetes send), letting in-flight requests finish.
+
+## Configuration
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | yes | none | PostgreSQL connection string |
+| `PORT` | no | `3000` | Port to listen on |
+| `LOG_FILE` | no | none | Also write logs to this file (logs always go to stdout) |
+
 ## Project structure
 
 ```
-main.go           # app setup: logging, DB, routes, server on :3000
+main.go           # app setup: logging, DB, health checks, routes, graceful shutdown
 routes/           # route groups
-handlers/user.go  # CRUD handlers
+handlers/         # CRUD handlers, validation, health checks + tests
 models/user.go    # User struct
 db/connection.go  # pgx pool, reads DATABASE_URL
 docs/             # generated Swagger spec
