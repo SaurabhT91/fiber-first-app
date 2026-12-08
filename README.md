@@ -49,10 +49,24 @@ routes/           # route groups
 handlers/         # CRUD handlers, validation, health checks + tests
 models/user.go    # User struct
 db/connection.go  # pgx pool, reads DATABASE_URL
+db/init/          # SQL schema, run by the Postgres container on first start
+Dockerfile        # multi-stage build: golang → alpine, non-root
 docs/             # generated Swagger spec
 ```
 
-## Run it locally
+## Run with Docker (recommended)
+
+```bash
+docker compose up -d --build
+curl localhost:3000/readyz   # {"database":"ok","status":"ok"}
+```
+
+This starts PostgreSQL (the `users` table is created from `db/init/`) and the API on
+http://localhost:3000. The API image is a multi-stage build: Go compiles a static
+binary, and the final Alpine image (~47 MB) runs it as a non-root user with a
+healthcheck. Stop with `docker compose down` (add `-v` to wipe the database).
+
+## Run it locally (without Docker)
 
 ```bash
 # PostgreSQL with a users table:
@@ -81,7 +95,7 @@ paths that are rejected before any database call, so they run without Postgres.
 - [x] Unit tests for validation and bad-input handling (`go test ./...`, no database needed)
 - [ ] Integration tests against a real Postgres (testcontainers or Docker Compose)
 - [x] CI on every push: gofmt, go vet, tests with the race detector, build
-- [ ] Dockerfile + Docker Compose (API + Postgres)
+- [x] Multi-stage Dockerfile (non-root, healthcheck) + Docker Compose with Postgres
 - [ ] Authentication (JWT or AWS Cognito, which the Swagger description mentions but isn't built yet)
 
 ## Author
